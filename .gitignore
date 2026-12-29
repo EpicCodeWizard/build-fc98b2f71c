@@ -1,0 +1,10 @@
+target/
+/m0-out/
+# prebuilt binaries: scripts/deps.ps1 puts them here
+/crates/capture/third_party/*-build/
+/crates/capture/third_party/ffmpeg/
+/crates/capture/third_party/libjpeg-turbo/
+/crates/capture/third_party/.jpeg-obj/
+/crates/setup/third_party/
+*.vrec
+*.csrec

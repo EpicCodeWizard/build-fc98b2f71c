@@ -1,0 +1,16 @@
+[package]
+name = "mcp"
+version.workspace = true
+license.workspace = true
+edition = "2024"
+description = "The MCP face: tool schemas, result shaping, server instructions, and the stdio shim"
+
+[dependencies]
+proto = { path = "../proto" }
+pipe = { path = "../pipe" }
+rmcp = { version = "3.17", default-features = false, features = ["server", "transport-io"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+schemars = "1"
+base64 = "0.22"
+tokio = { version = "1", default-features = false, features = ["rt", "sync", "time", "io-std", "macros"] }

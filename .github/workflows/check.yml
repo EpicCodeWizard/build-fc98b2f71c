@@ -1,0 +1,20 @@
+name: check
+on: push
+permissions: { contents: read }
+jobs:
+  check:
+    runs-on: windows-2025
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include: [{"n": 0, "args": "test --workspace --exclude m0 --exclude observer --no-fail-fast --locked"}, {"n": 1, "args": "test -p observer --no-fail-fast --locked --lib --test contract --test drag --test resume --test usb --test forms"}, {"n": 2, "args": "test -p observer --no-fail-fast --locked --test batch"}, {"n": 3, "args": "test -p observer --no-fail-fast --locked --test tools"}, {"n": 4, "args": "test -p observer --no-fail-fast --locked --test safety"}, {"n": 5, "args": "test -p observer --no-fail-fast --locked --test lists"}, {"n": 6, "args": "test -p observer --no-fail-fast --locked --test spotlight --test apps"}, {"n": 7, "args": "test -p observer --no-fail-fast --locked --test locked --test proof --test turned"}]
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - shell: bash
+        env: { CARGO_INCREMENTAL: 0 }
+        run: cargo ${{ matrix.args }} 2>&1 | tee run${{ matrix.n }}.log; exit ${PIPESTATUS[0]}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "log${{ matrix.n }}", path: "run*.log", retention-days: 1 }

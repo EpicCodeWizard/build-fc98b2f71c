@@ -1,0 +1,10 @@
+//! The MCP face of iphone-mcp: tools, their schemas and texts, and the stdio shim that passes
+//! each call to the observer.
+
+pub mod render;
+pub mod schema;
+mod shim;
+pub mod text;
+pub mod tools;
+
+pub use shim::{Link, run};
