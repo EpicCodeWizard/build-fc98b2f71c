@@ -1,0 +1,226 @@
+//! Pictures as they come in, and when the screen has come to rest.
+
+use super::*;
+
+/// How much of the picture changed, 0 to 1.
+pub(crate) fn share(a: &Frame, b: &Frame) -> f32 {
+    if size_of(a) != size_of(b) {
+        return 1.0;
+    }
+    vision::changed_boxes(Thumb::of(&**a), Thumb::of(&**b)).iter().map(Rect::area).sum::<f32>() / (size_of(b).0 * size_of(b).1) as f32
+}
+
+/// The same lines but for a few, such as a widget's.
+pub(super) fn alike(a: &[TextLine], b: &[TextLine]) -> bool {
+    let words = |v: &[TextLine]| v.iter().map(|l| l.text.clone()).collect::<HashSet<_>>();
+    let (a, b) = (words(a), words(b));
+    a.is_empty() && b.is_empty() || !a.is_empty() && a.intersection(&b).count() * 5 >= a.union(&b).count() * 4
+}
+
+/// What the screen calls itself: the line in the middle of the bar at the top, or a large one below it.
+pub(super) fn heading(lines: &[TextLine], f: &Frame) -> Option<String> {
+    let (w, h) = (size_of(f).0 as f32, size_of(f).1 as f32);
+    let top = |l: &&TextLine| l.bounds.y > h * 0.05 && l.bounds.y < h * 0.2;
+    let middle = lines.iter().filter(top).find(|l| (l.bounds.center().0 - w / 2.0).abs() < w * 0.04);
+    let large = || lines.iter().filter(top).max_by(|a, b| a.bounds.h.total_cmp(&b.bounds.h));
+    middle.or_else(large).map(|l| l.text.clone())
+}
+
+pub(super) fn is_locked(lines: &[TextLine], f: &Frame) -> bool {
+    vision::is_lock_screen(lines, f.planes().height)
+}
+
+impl Exec<'_> {
+    pub(super) fn feed(&mut self, f: Frame) {
+        match &self.last {
+            Some(l) if l.id() == f.id() => return,
+            Some(l) if !differs(&**l, &*f, &self.path) => {}
+            Some(l) => {
+                self.restless = f.at();
+                if !at_rest(&**l, &*f, &self.path) {
+                    self.moved = f.at();
+                }
+            }
+            // the first picture of a call: it may be old, and then nothing moved since
+            None => (self.restless, self.moved) = (f.at(), f.at()),
+        }
+        self.last = Some(f);
+    }
+
+    /// The next picture, waiting up to `most`. False when none came.
+    pub(super) fn pump(&mut self, most: Duration) -> Result<bool> {
+        self.check()?;
+        self.keep_going();
+        let after = self.last.as_ref().map_or(0, |f| f.id());
+        let t = Instant::now();
+        let f = self.u.eyes.newer(after, most.min(Duration::from_millis(50)));
+        self.clock.wait += t.elapsed();
+        if self.u.eyes.state() == VideoState::Lost {
+            return Err(capture_lost());
+        }
+        Ok(f.map(|f| self.feed(f)).is_some())
+    }
+
+    /// What the phone shows at this moment. Waits while the pictures are behind, however slow this PC is: a picture that
+    /// is late, or none at all, says nothing. Whoever concludes that something did not happen asks this first.
+    pub(super) fn now(&mut self) -> Result<Frame> {
+        self.check()?;
+        match self.u.eyes.state() {
+            VideoState::Lost => return Err(capture_lost()),
+            VideoState::Black => {
+                if self.black_since.get_or_insert_with(Instant::now).elapsed() > self.pace.black {
+                    return Err(protected());
+                }
+            }
+            _ => self.black_since = None,
+        }
+        let f = match self.u.eyes.latest() {
+            Some(f) => f,
+            None => self.u.picture(self.ask.cancelled)?,
+        };
+        let f = self.u.since_open(f, self.ask.cancelled)?;
+        self.feed(f.clone());
+        if size_of(&f) != self.rotated_for {
+            self.rotated_for = size_of(&f);
+            self.u.host.fit(&self.u.udid, self.rotated_for.0, self.rotated_for.1);
+            self.hands.set_rotation(self.u.turns(&f));
+        }
+        Ok(f)
+    }
+
+    /// The same, but never a black one: that nothing is on it says nothing.
+    pub(super) fn visible(&mut self) -> Result<Frame> {
+        loop {
+            let f = self.now()?;
+            if self.u.eyes.state() != VideoState::Black {
+                return Ok(f);
+            }
+            // `now` gives up on it after a while
+            self.pump(Duration::from_millis(50))?;
+        }
+    }
+
+    /// The screen answered the last input: something changed that is more than the thing touched lighting up.
+    pub(super) fn answered(&self, base: &Frame) -> bool {
+        let Some(now) = self.last.as_ref().filter(|l| l.id() > base.id()) else { return false };
+        let Some(v) = changes(Thumb::of(&**base), &**now, &self.path) else { return true };
+        self.is_answer(&v, base, now)
+    }
+
+    /// These changes since `base` are more than the thing touched lighting up.
+    pub(super) fn is_answer(&self, v: &[Rect], base: &Frame, now: &Frame) -> bool {
+        let pt = vision::point_scale(size_of(now).0, size_of(now).1);
+        match self.cause {
+            Cause::Text => !v.is_empty(),
+            Cause::Other => !v.is_empty() && !at_rest(&**base, &**now, &self.path),
+            // carets and clocks elsewhere are smaller than this, and a row or button that lights up isn't taller
+            Cause::Tap(_) => v.iter().any(|r| r.w.max(r.h) >= 40.0 * pt && !self.is_touched(r, now)),
+        }
+    }
+
+    /// Where the finger is, and no taller than a row or a button.
+    pub(super) fn is_touched(&self, r: &Rect, f: &Frame) -> bool {
+        let pt = vision::point_scale(size_of(f).0, size_of(f).1);
+        matches!(self.cause, Cause::Tap(p) if r.grow(10.0 * pt).contains(p) && r.h <= 100.0 * pt)
+    }
+
+    /// How long after a tap at `p` its page may still come: longer while the row stays lit, and not at all once something
+    /// else changed.
+    pub(super) fn unanswered(&self, before: &Frame, now: &Frame, p: (f32, f32)) -> Duration {
+        let Some(v) = changes(Thumb::of(&**before), &**now, &self.path) else { return Duration::ZERO };
+        let pt = vision::point_scale(size_of(now).0, size_of(now).1);
+        let wide = v.iter().fold(Rect::default(), |a, b| a.union(b)).w > size_of(now).0 as f32 * 0.5;
+        match v.is_empty() {
+            true => self.pace.better,
+            _ if wide && v.iter().all(|r| (r.center().1 - p.1).abs() < 50.0 * pt && r.h < 100.0 * pt) => self.pace.settle_most,
+            _ => Duration::ZERO,
+        }
+    }
+
+    /// After an input: until the screen starts to answer, or it's clear that it won't. Gives the time of the input.
+    pub(super) fn reaction(&mut self) -> Result<Option<Instant>> {
+        let Some((base, since)) = self.acted.take() else { return Ok(None) };
+        let t = Instant::now();
+        let mut sure = false;
+        while !self.answered(&base) {
+            let left = self.pace.no_reaction.saturating_sub(since.elapsed());
+            if left.is_zero() && !sure {
+                sure = true;
+                match self.now() {
+                    Err(e) if e.code != Code::ProtectedScreen => return Err(e),
+                    _ => continue,
+                }
+            }
+            if left.is_zero() {
+                // not even a highlight: the tap went nowhere, or the thing doesn't do anything
+                // `base` may be late enough to show the effect already, so the picture from before the tap counts too
+                let same = |a: &Frame| self.last.as_ref().is_some_and(|l| !differs(&**a, &**l, &self.path));
+                let nothing = same(&base) && self.prior.as_ref().is_some_and(same);
+                if let (true, Cause::Tap(_), Some(l)) = (nothing, self.cause, self.label.take()) {
+                    self.notes.push(format!("Nothing on the screen changed after the tap on '{l}'"));
+                }
+                break;
+            }
+            self.pump(left)?;
+        }
+        self.label = None;
+        self.core.trace.since(Stage::React, t);
+        Ok(Some(since))
+    }
+
+    /// Until the screen changed and then held still. Spinners and carets don't hold it up for long.
+    pub(super) fn settle(&mut self) -> Result<()> {
+        self.settle_for(self.pace.still)
+    }
+
+    pub(super) fn settle_for(&mut self, rest: Duration) -> Result<()> {
+        let since = self.reaction()?.unwrap_or_else(Instant::now);
+        match self.now() {
+            Err(e) if e.code != Code::ProtectedScreen => return Err(e),
+            _ => {}
+        }
+        let t = Instant::now();
+        loop {
+            let still = self.moved.elapsed() >= rest;
+            let quiet = self.restless.elapsed() >= self.pace.still || since.elapsed() >= self.pace.no_reaction;
+            let most = since.elapsed() >= self.pace.settle_most;
+            if still && quiet || most {
+                // no picture for a while only means rest when none is on its way
+                let id = self.last.as_ref().map(|f| f.id());
+                match self.now() {
+                    Err(e) if e.code != Code::ProtectedScreen => return Err(e),
+                    Ok(f) if !most && Some(f.id()) != id => continue,
+                    _ => break,
+                }
+            }
+            self.pump(Duration::from_millis(10))?;
+        }
+        self.core.trace.since(Stage::Settle, t);
+        Ok(())
+    }
+
+    /// The text of this picture, as actions and answers may use it: of an open Spotlight only what `spotlight_part` leaves.
+    pub(super) fn lines(&mut self, f: &Frame) -> Result<Arc<Vec<TextLine>>> {
+        let all = self.all_lines(f)?;
+        Ok(match self.spotlight_part(f)? {
+            Part::All => all,
+            Part::Upper(r) => Arc::new(all.iter().filter(|l| l.bounds.bottom() <= r.bottom()).cloned().collect()),
+            Part::Nothing => Arc::default(),
+        })
+    }
+
+    /// All of it, for finding out where the phone is. None of this may get into an answer.
+    pub(super) fn all_lines(&mut self, f: &Frame) -> Result<Arc<Vec<TextLine>>> {
+        let t = Instant::now();
+        let r = self.u.read(f);
+        self.clock.vision += self.core.trace.since(Stage::Read, t);
+        r
+    }
+
+    pub(super) fn encode<R>(&mut self, f: impl FnOnce(&Unit) -> Result<R>) -> Result<R> {
+        let t = Instant::now();
+        let r = f(self.u);
+        self.clock.encode += self.core.trace.since(Stage::Encode, t);
+        r
+    }
+}

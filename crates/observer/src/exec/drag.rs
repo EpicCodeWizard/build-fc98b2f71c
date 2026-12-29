@@ -1,0 +1,295 @@
+//! Drags: by a path, after a tap, or with something picked up. And what all controls that a finger moves share.
+
+use super::*;
+use phone::{Carried, Grip, Hold, Seen};
+
+/// For something to be seen to lift, or for a menu to come.
+pub(super) const LIFT_MOST: Duration = Duration::from_millis(1500);
+/// Held so long, an icon or a row comes off.
+const LIFTS: Duration = Duration::from_millis(400);
+/// Over the goal, until the others have made room.
+const ROOM: Duration = Duration::from_millis(500);
+/// A refused order springs back after a while.
+const WATCH: Duration = Duration::from_millis(700);
+/// What lights up under a finger does so within this time. What changes later is the thing lifting off.
+const LIT: Duration = Duration::from_millis(200);
+
+/// Sent, and nothing proves that it worked.
+pub(super) fn unproven(why: String) -> Error {
+    Error::new(Code::NotConfirmed, why)
+}
+
+/// It didn't work, and the same again won't either.
+pub(super) fn refused(why: String) -> Error {
+    Error { retryable: false, ..Error::new(Code::TargetNotFound, why) }
+}
+
+/// Refused before a finger came down.
+pub(super) fn nothing(why: String) -> Error {
+    refused(format!("{why}. Nothing was touched"))
+}
+
+/// Fields of a drag beyond its two ends.
+pub(super) struct Way<'a> {
+    pub hold: Duration,
+    pub took: Option<Duration>,
+    pub via: &'a [[f32; 2]],
+    pub lift: bool,
+    pub after_tap: bool,
+    /// It may end where a row carries out what lies behind it.
+    pub confirm: bool,
+}
+
+/// What a finger that rests on `thing` has brought about, from what changed since it lit up.
+fn lifted(changes: &[Rect], thing: Rect, size: (u32, u32), pt: f32) -> Seen {
+    let near = thing.grow(24.0 * pt);
+    let all: f32 = changes.iter().map(Rect::area).sum();
+    // a menu dims or blurs what lies around it
+    let on = |r: &Rect| !near.intersect(r).is_empty();
+    if all > 0.25 * (size.0 as f32 * size.1 as f32) || changes.iter().any(|r| !on(r) && r.h > 60.0 * pt) {
+        return Seen::Menu;
+    }
+    if changes.iter().any(|r| on(r) && r.w.max(r.h) > 20.0 * pt) { Seen::Lifted } else { Seen::NotYet }
+}
+
+impl Exec<'_> {
+    /// For an action with more than one input, before each but the first: whether the Home Screen shows by now, where a finger or
+    /// the wheel can open Spotlight. A tap by `press_at` is judged by that itself. Looks, so it goes before the pointer is aimed.
+    pub(super) fn home_again(&mut self) -> bool {
+        // stands for any action that sends something
+        self.before_home_input(&Do::Home);
+        self.home_icons.is_some()
+    }
+
+    /// After an input, before an action reads what came of it. Spotlight shows the user's own things, and must neither be quoted
+    /// nor taken for an answer: with nothing to read, a menu would count as gone and its entry as chosen.
+    pub(super) fn still_readable(&mut self) -> Result<()> {
+        self.may_open = false;
+        if self.u.spotlight.load(Relaxed) && !matches!(self.whether_it_opened()?.1, Part::All) {
+            return Err(Error::new(Code::ProtectedScreen, HIDDEN));
+        }
+        Ok(())
+    }
+
+    /// Before the first look, if a step before this one left the pointer somewhere.
+    pub(super) fn bare_place(&mut self, s: Spot) -> Result<()> {
+        if self.touched { self.park_aside(s) } else { self.settle() }
+    }
+
+    /// What needs every point of a finger's way is refused where iOS is known to swallow some.
+    pub(super) fn fine_enough(&self) -> Result<()> {
+        if self.u.mouse() == Mouse::Suspect {
+            return Err(Error::new(Code::PhoneNotReady, "The iPhone shortens drags just now, so nothing can be set exactly and nothing was touched. `setup` with `repair` may help"));
+        }
+        if self.holding {
+            return Err(Error::new(Code::BadRequest, "A finger is down since `press`: `release` it first"));
+        }
+        Ok(())
+    }
+
+    /// Presses an aimed pointer and keeps the finger down.
+    pub(super) fn take_hold(&mut self, s: Spot, grip: Grip) -> Result<Box<dyn Hold>> {
+        let mut got = None;
+        self.finger_from(s.point(), s.size)?;
+        self.press_at(s, false, |h, p| {
+            got = Some(h.hold(p, grip)?);
+            Ok(())
+        })?;
+        // whatever moves is the answer
+        self.cause = Cause::Text;
+        got.ok_or_else(|| Error::new(Code::Internal, "The finger did not come down"))
+    }
+
+    /// Moves a finger that is down, and gives the picture once things are where it took them.
+    pub(super) fn guided<R>(&mut self, h: &mut Box<dyn Hold>, go: impl FnOnce(&mut dyn Hold) -> Result<R>) -> Result<(Frame, R)> {
+        self.check()?;
+        let t = Instant::now();
+        let r = go(&mut **h);
+        self.clock.input += self.core.trace.since(Stage::Input, t);
+        self.u.note_input();
+        let r = r.map_err(|e| self.blame(e))?;
+        if let Some(f) = self.u.eyes.latest().or_else(|| self.last.clone()) {
+            (self.acted, self.cause) = (Some((f, Instant::now())), Cause::Text);
+        }
+        self.settle()?;
+        Ok((self.now()?, r))
+    }
+
+    /// The pointer leaves what it moved, as nothing can be read under it, and the screen comes to rest.
+    pub(super) fn park_aside(&mut self, s: Spot) -> Result<()> {
+        self.settle()?;
+        let (w, h) = (s.size.0 as f32, s.size.1 as f32);
+        let aside = Spot { p: (w * 0.985, if s.p.1 > h * 0.5 { h * 0.35 } else { h * 0.65 }), size: s.size };
+        self.basis = None;
+        self.aim(aside)?;
+        self.settle()
+    }
+
+    pub(super) fn drag(&mut self, from: &Target, to: &Target, w: Way, find: Duration) -> Result<()> {
+        if w.lift && (w.after_tap || !w.via.is_empty()) || w.after_tap && !w.hold.is_zero() {
+            return Err(Error::new(Code::BadRequest, "`lift` goes without `via` and `after_tap`, and `after_tap` without `hold_ms`"));
+        }
+        let plain = !w.lift && !w.after_tap && w.via.is_empty();
+        if !plain {
+            self.fine_enough()?;
+        }
+        let picked = w.hold >= LIFTS;
+        if w.lift {
+            // what is held first and then carried pulls nothing down; `carry` looks at the place alone
+            self.may_open = false;
+        }
+        let b = self.locate(to, find, false)?;
+        // chosen on the same picture as the ends
+        let f = self.now()?;
+        let map = self.map(&f);
+        let via: Vec<(f32, f32)> = w.via.iter().map(|p| map.native(*p)).collect();
+        let (fw, fh) = (b.size.0 as f32, b.size.1 as f32);
+        if via.iter().any(|p| !(0.0..fw).contains(&p.0) || !(0.0..fh).contains(&p.1)) {
+            return Err(nothing("`via` leaves the picture".into()));
+        }
+        let first = self.locate(from, find, false)?;
+        // while a finger is down nothing can be done about a part that touches don't arrive at
+        let ends: Vec<Point> = [first.point()].into_iter().chain(via.iter().map(|p| Spot { p: *p, size: b.size }.point())).chain([b.point()]).collect();
+        if !w.lift {
+            // before the pointer moves, and again below from where it really begins
+            row_safe(first.point(), b.point(), b.size, w.confirm || picked && self.is_home()?)?;
+        }
+        self.reach(&ends, b.size)?;
+        // that can have taken seconds
+        let b = if plain { self.drag_goal(from, to, find)? } else { self.locate(to, find, false)? };
+        if w.lift {
+            return self.carry(from, to, b, find);
+        }
+        let first = self.locate(from, find, false)?;
+        let free = w.confirm || picked && self.is_home()?;
+        row_safe(first.point(), b.point(), b.size, free)?;
+        // what is picked up comes last: nothing may change between its check and the press
+        let a = self.arrive(from, find)?;
+        row_safe(a.point(), b.point(), b.size, free)?;
+        for p in via.iter().map(|p| Spot { p: *p, size: a.size }.point()).chain([b.point()]) {
+            self.u.beyond(p, b.size)?;
+        }
+        self.finger_from(a.point(), a.size)?;
+        if via.is_empty() && !w.after_tap {
+            self.may_open &= b.p.1 - a.p.1 > (b.p.0 - a.p.0).abs();
+        }
+        self.path.go(a.p);
+        self.path.go(b.p);
+        let mut way = vec![a.point()];
+        way.extend(via.iter().map(|p| Spot { p: *p, size: a.size }.point()));
+        way.push(b.point());
+        if w.via.is_empty() {
+            way = no_tap(a.point(), b.point(), a.size, w.after_tap || self.u.mouse() == Mouse::Taken)?;
+        }
+        if w.after_tap {
+            let took = w.took.unwrap_or(Duration::from_millis(500));
+            // the thing answers to the press before it is moved
+            return self.input(true, move |h| h.tap_then_drag(way[0], &way[1..], Duration::from_millis(100), took));
+        }
+        // a drawn line needs time for its corners
+        let took = w.took.unwrap_or(Duration::from_millis(400 + 150 * via.len() as u64));
+        let hold = w.hold;
+        // a short stop at the end, so it drops there and doesn't fly on
+        self.input(true, move |h| h.drag(&way, hold, took, Duration::from_millis(150)))
+    }
+
+    /// The line whose middle is nearest to a place's, if it lies on it.
+    fn line_at(lines: &[TextLine], p: (f32, f32), pt: f32) -> Option<TextLine> {
+        let far = |l: &TextLine| (l.bounds.center().1 - p.1).abs();
+        lines.iter().filter(|l| far(l) < 26.0 * pt).min_by(|a, b| far(a).total_cmp(&far(b))).cloned()
+    }
+
+    /// Press until it lifts, carry, let go where the others made room, and see that it stays there.
+    fn carry(&mut self, from: &Target, to: &Target, b: Spot, find: Duration) -> Result<()> {
+        let a = self.arrive(from, find)?;
+        self.u.beyond(b.point(), b.size)?;
+        self.finger_from(a.point(), a.size)?;
+        let before = self.now()?;
+        let pt = vision::point_scale(a.size.0, a.size.1);
+        let lines = self.lines(&before)?;
+        let (thing, goal) = (Self::line_at(&lines, a.p, pt), Self::line_at(&lines, b.p, pt));
+        let size = a.size;
+        let around = thing.as_ref().map_or(Rect::new(a.p.0, a.p.1, 0.0, 0.0), |l| l.bounds).grow(12.0 * pt).union(&Rect::new(a.p.0, a.p.1, 0.0, 0.0).grow(FINGER * pt));
+        self.path.go(b.p);
+        if !self.same_place(a)? {
+            return Err(stale());
+        }
+        // as `press_at` does it: this press goes out by itself
+        self.may_open = self.on_search(a);
+        let (p, q, eyes, path) = (a.point(), b.point(), self.u.eyes.clone(), self.path);
+        let (mut end, mut lit, pressed) = (None, None::<Frame>, Instant::now());
+        let r = self.input(true, |h| {
+            end = Some(h.carry(p, q, LIFT_MOST, ROOM, &mut || {
+                let Some(f) = eyes.latest() else { return Ok(Seen::NotYet) };
+                if pressed.elapsed() < LIT || lit.is_none() {
+                    lit = Some(f);
+                    return Ok(Seen::NotYet);
+                }
+                let v = lit.as_ref().and_then(|l| changes(Thumb::of(&**l), &*f, &path)).unwrap_or_default();
+                Ok(lifted(&v, around, size, pt))
+            })?);
+            Ok(())
+        });
+        self.may_open = false;
+        r?;
+        let what = thing.as_ref().map_or("it".into(), |l| format!("'{}'", l.text));
+        match end {
+            Some(Carried::Dropped) => {}
+            Some(Carried::Menu) => return Err(refused(format!("A menu came instead of {what} lifting, so nothing was moved. The menu may still be open"))),
+            _ => return Err(refused(format!("{what} did not lift within {} ms, so nothing was moved. A handle at its side may be the place to take", LIFT_MOST.as_millis()))),
+        }
+        self.settle()?;
+        self.wait(WATCH)?;
+        self.settle()?;
+        self.still_readable()?;
+        let (Some(thing), Some(goal)) = (thing, goal) else {
+            self.notes.push("It was picked up, carried and dropped. Without text on it, whether it stayed there only the image tells".into());
+            return Ok(());
+        };
+        let after = self.now()?;
+        let now = self.lines(&after)?;
+        let find = |t: &str| {
+            let mut v = now.iter().filter(|l| l.text == t);
+            v.next().filter(|_| v.next().is_none()).map(|l| l.bounds.center())
+        };
+        let (Some(is), Some(beside)) = (find(&thing.text), find(&goal.text)) else {
+            return Err(unproven(format!("{what} was dropped at '{}', and both can't be found again for certain. Look", to.text.as_deref().unwrap_or(&goal.text))));
+        };
+        let was = thing.bounds.center();
+        let moved = (is.0 - was.0).hypot(is.1 - was.1) > 12.0 * pt;
+        // next to each other now: nothing else reads between them
+        let between = now.iter().filter(|l| l.text != thing.text && l.text != goal.text).any(|l| {
+            let c = l.bounds.center();
+            (is.0 - beside.0).abs() < 40.0 * pt && (l.bounds.x - thing.bounds.x).abs() < 12.0 * pt && c.1 > is.1.min(beside.1) && c.1 < is.1.max(beside.1)
+        });
+        if !moved {
+            return Err(refused(format!("{what} went back to where it was: it can't be put there")));
+        }
+        if between {
+            return Err(unproven(format!("{what} was moved, but does not stand beside '{}'. Look at the order", goal.text)));
+        }
+        self.notes.push(format!("{what} stands beside '{}' now", goal.text));
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_a_resting_finger_brought_about() {
+        let size = (1284, 2778);
+        let row = Rect::new(60.0, 900.0, 1160.0, 150.0);
+        let see = |v: &[Rect]| lifted(v, row, size, 3.0);
+        assert_eq!(see(&[]), Seen::NotYet);
+        // a clock at the top, a caret
+        assert_eq!(see(&[Rect::new(100.0, 60.0, 90.0, 40.0), Rect::new(70.0, 940.0, 6.0, 50.0)]), Seen::NotYet);
+        // the whole row grows a shadow, however short its text
+        assert_eq!(lifted(&[Rect::new(0.0, 880.0, 1284.0, 210.0)], Rect::new(60.0, 950.0, 90.0, 50.0), size, 3.0), Seen::Lifted);
+        assert_eq!(see(&[Rect::new(50.0, 1040.0, 1180.0, 30.0)]), Seen::Lifted);
+        // everything goes dim, or a menu comes up further down
+        assert_eq!(see(&[Rect::new(0.0, 0.0, 1284.0, 2778.0)]), Seen::Menu);
+        assert_eq!(see(&[Rect::new(50.0, 890.0, 1180.0, 170.0), Rect::new(500.0, 1200.0, 700.0, 500.0)]), Seen::Menu);
+    }
+}

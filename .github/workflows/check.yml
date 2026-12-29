@@ -1,0 +1,22 @@
+name: check
+on: push
+permissions: { contents: read }
+jobs:
+  check:
+    runs-on: windows-2025
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include: [{"n": 0, "args": "test --workspace --exclude m0 --exclude observer --no-fail-fast --locked"}, {"n": 1, "args": "test -p observer --no-fail-fast --locked --test safety --test tools"}, {"n": 2, "args": "test -p observer --no-fail-fast --locked --lib --test contract --test batch"}]
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: Swatinem/rust-cache@v2
+        with: { shared-key: "deps-${{ matrix.n == 0 && 'all' || 'obs' }}", save-if: "${{ github.ref == 'refs/heads/main' && matrix.n < 2 }}", cache-on-failure: true }
+      - shell: bash
+        env: { CARGO_INCREMENTAL: 0 }
+        run: cargo ${{ matrix.args }} 2>&1 | tee run${{ matrix.n }}.log; exit ${PIPESTATUS[0]}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "log${{ matrix.n }}", path: "run*.log", retention-days: 1 }
