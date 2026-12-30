@@ -1,0 +1,4 @@
+# SSE4.2 floor; AVX2 and AVX-512 are chosen at run time. The C runtime is linked in, because a new PC has no
+# vcruntime140.dll: the native libraries have to be /MT, too (crates/capture/scripts)
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-cpu=x86-64-v2", "-C", "target-feature=+crt-static"]
