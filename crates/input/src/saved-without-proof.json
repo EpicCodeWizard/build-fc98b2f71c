@@ -1,0 +1,449 @@
+{
+ "00000000-0000000000000000": {
+  "points": [
+   428.0,
+   926.0
+  ],
+  "settle": {
+   "secs": 0,
+   "nanos": 45000000
+  },
+  "press": {
+   "secs": 0,
+   "nanos": 50000000
+  },
+  "linger": {
+   "secs": 0,
+   "nanos": 100000000
+  },
+  "tap_gap": {
+   "secs": 0,
+   "nanos": 60000000
+  },
+  "event": {
+   "secs": 0,
+   "nanos": 15000000
+  },
+  "wake_after": {
+   "secs": 1,
+   "nanos": 500000000
+  },
+  "wake": {
+   "secs": 0,
+   "nanos": 300000000
+  },
+  "hidden_after": {
+   "secs": 3,
+   "nanos": 0
+  },
+  "max_hold": {
+   "secs": 10,
+   "nanos": 0
+  },
+  "park": [
+   1.0,
+   0.5
+  ],
+  "nudge": 0.0005,
+  "axes_turn": false,
+  "slop": 10.0,
+  "still": {
+   "secs": 0,
+   "nanos": 90000000
+  },
+  "tremble": 0.3,
+  "scroll_time": [
+   [
+    10.0,
+    {
+     "secs": 0,
+     "nanos": 100000000
+    }
+   ],
+   [
+    100.0,
+    {
+     "secs": 0,
+     "nanos": 150000000
+    }
+   ],
+   [
+    400.0,
+    {
+     "secs": 0,
+     "nanos": 250000000
+    }
+   ]
+  ],
+  "edge": 40.0,
+  "stroke_gap": {
+   "secs": 0,
+   "nanos": 50000000
+  },
+  "fling_reach": {
+   "secs": 0,
+   "nanos": 499000000
+  },
+  "fling_time": {
+   "secs": 0,
+   "nanos": 150000000
+  },
+  "wheel": [
+   -1,
+   1
+  ],
+  "notch": 60.0,
+  "wheel_speed": 1500.0,
+  "bursts": [
+   [
+    1,
+    {
+     "secs": 0,
+     "nanos": 15000000
+    },
+    3.0
+   ],
+   [
+    2,
+    {
+     "secs": 0,
+     "nanos": 100000000
+    },
+    6.0
+   ],
+   [
+    2,
+    {
+     "secs": 0,
+     "nanos": 60000000
+    },
+    9.0
+   ],
+   [
+    2,
+    {
+     "secs": 0,
+     "nanos": 30000000
+    },
+    11.6
+   ],
+   [
+    3,
+    {
+     "secs": 0,
+     "nanos": 80000000
+    },
+    18.0
+   ],
+   [
+    3,
+    {
+     "secs": 0,
+     "nanos": 60000000
+    },
+    26.0
+   ],
+   [
+    3,
+    {
+     "secs": 0,
+     "nanos": 45000000
+    },
+    35.4
+   ],
+   [
+    3,
+    {
+     "secs": 0,
+     "nanos": 15000000
+    },
+    52.7
+   ],
+   [
+    4,
+    {
+     "secs": 0,
+     "nanos": 45000000
+    },
+    75.0
+   ],
+   [
+    4,
+    {
+     "secs": 0,
+     "nanos": 30000000
+    },
+    92.7
+   ],
+   [
+    4,
+    {
+     "secs": 0,
+     "nanos": 15000000
+    },
+    109.0
+   ],
+   [
+    5,
+    {
+     "secs": 0,
+     "nanos": 15000000
+    },
+    170.0
+   ],
+   [
+    6,
+    {
+     "secs": 0,
+     "nanos": 15000000
+    },
+    244.8
+   ],
+   [
+    7,
+    {
+     "secs": 0,
+     "nanos": 15000000
+    },
+    322.5
+   ],
+   [
+    8,
+    {
+     "secs": 0,
+     "nanos": 15000000
+    },
+    406.5
+   ],
+   [
+    9,
+    {
+     "secs": 0,
+     "nanos": 15000000
+    },
+    497.3
+   ],
+   [
+    10,
+    {
+     "secs": 0,
+     "nanos": 15000000
+    },
+    589.0
+   ]
+  ],
+  "burst_gap": {
+   "secs": 0,
+   "nanos": 200000000
+  },
+  "layout": "us",
+  "swap_ctrl_cmd": false,
+  "chord_step": {
+   "secs": 0,
+   "nanos": 30000000
+  },
+  "caps_hold": {
+   "secs": 0,
+   "nanos": 400000000
+  },
+  "consumer_press": {
+   "secs": 0,
+   "nanos": 60000000
+  },
+  "globe_lead": {
+   "secs": 0,
+   "nanos": 40000000
+  },
+  "consumer_gap": {
+   "secs": 0,
+   "nanos": 60000000
+  },
+  "home": [
+   {
+    "drag": {
+     "path": [
+      [
+       0.5,
+       1.0
+      ],
+      [
+       0.5,
+       0.55
+      ]
+     ],
+     "took": {
+      "secs": 0,
+      "nanos": 150000000
+     },
+     "rest": {
+      "secs": 0,
+      "nanos": 0
+     }
+    }
+   },
+   {
+    "consumer": {
+     "usage": 64,
+     "times": 1
+    }
+   },
+   {
+    "globe": 11
+   },
+   {
+    "chord": {
+     "mods": 8,
+     "usage": 11
+    }
+   }
+  ],
+  "app_switcher": [
+   {
+    "consumer": {
+     "usage": 64,
+     "times": 2
+    }
+   },
+   {
+    "drag": {
+     "path": [
+      [
+       0.5,
+       1.0
+      ],
+      [
+       0.5,
+       0.6
+      ]
+     ],
+     "took": {
+      "secs": 0,
+      "nanos": 400000000
+     },
+     "rest": {
+      "secs": 0,
+      "nanos": 700000000
+     }
+    }
+   }
+  ],
+  "spotlight": [
+   {
+    "consumer": {
+     "usage": 545,
+     "times": 1
+    }
+   },
+   {
+    "chord": {
+     "mods": 8,
+     "usage": 44
+    }
+   }
+  ],
+  "siri": [
+   {
+    "globe": 22
+   }
+  ],
+  "menu": [
+   [
+    "control_center",
+    [
+     {
+      "globe": 6
+     },
+     {
+      "drag": {
+       "path": [
+        [
+         0.93,
+         0.0
+        ],
+        [
+         0.93,
+         0.5
+        ]
+       ],
+       "took": {
+        "secs": 0,
+        "nanos": 300000000
+       },
+       "rest": {
+        "secs": 0,
+        "nanos": 0
+       }
+      }
+     }
+    ]
+   ],
+   [
+    "notification_center",
+    [
+     {
+      "globe": 17
+     },
+     {
+      "drag": {
+       "path": [
+        [
+         0.3,
+         0.0
+        ],
+        [
+         0.3,
+         0.6
+        ]
+       ],
+       "took": {
+        "secs": 0,
+        "nanos": 300000000
+       },
+       "rest": {
+        "secs": 0,
+        "nanos": 0
+       }
+      }
+     }
+    ]
+   ],
+   [
+    "volume_up",
+    [
+     {
+      "consumer": {
+       "usage": 233,
+       "times": 1
+      }
+     }
+    ]
+   ],
+   [
+    "volume_down",
+    [
+     {
+      "consumer": {
+       "usage": 234,
+       "times": 1
+      }
+     }
+    ]
+   ],
+   [
+    "mute",
+    [
+     {
+      "consumer": {
+       "usage": 226,
+       "times": 1
+      }
+     }
+    ]
+   ]
+  ],
+  "attach_wait": {
+   "secs": 10,
+   "nanos": 0
+  }
+ }
+}
