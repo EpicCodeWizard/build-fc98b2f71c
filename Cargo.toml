@@ -1,0 +1,54 @@
+[workspace]
+resolver = "2"
+members = ["crates/*", "spikes/m0"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "AGPL-3.0-only"
+
+# unwind: the observer must be able to release input and restore the driver after a panic
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+strip = true
+panic = "unwind"
+
+# hardware checks: optimised, quick to rebuild
+[profile.spike]
+inherits = "release"
+lto = false
+codegen-units = 16
+incremental = true
+strip = false
+debug = 1
+
+# dependencies are thin FFI and async glue here; codecs are C. No debug info, for build time
+[profile.spike.package."*"]
+opt-level = 1
+debug = false
+
+[profile.spike.build-override]
+opt-level = 0
+debug = false
+
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+
+# they draw and read every picture of the simulated phones, which has to keep up with real time
+[profile.dev.package.testkit]
+opt-level = 2
+[profile.dev.package.vision]
+opt-level = 2
+[profile.dev.package.phone]
+opt-level = 2
+
+# tests make RSA keys, which takes minutes without optimisation
+[profile.dev.package.rsa]
+opt-level = 3
+[profile.dev.package.num-bigint-dig]
+opt-level = 3
