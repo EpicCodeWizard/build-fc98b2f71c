@@ -1,0 +1,27 @@
+[package]
+name = "capture"
+version.workspace = true
+license.workspace = true
+edition = "2024"
+description = "iPhone screen over USB (QuickTime protocol) and the CPU decoder"
+build = "build.rs"
+
+[dependencies]
+tracing = "0.1"
+winbase = { path = "../winbase" }
+logging = { path = "../logging" }
+usb = { path = "../usb" }
+yuvutils-rs = "0.8"
+
+[dependencies.windows]
+version = "0.62"
+features = [
+    "Win32_Foundation",
+    "Win32_System_IO",
+    "Win32_System_Memory",
+    "Win32_System_Performance",
+    "Win32_System_Threading",
+]
+
+[build-dependencies]
+cc = "1"
