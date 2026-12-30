@@ -1,0 +1,19 @@
+[package]
+name = "view"
+version.workspace = true
+license.workspace = true
+edition = "2024"
+description = "What the user sees of the agents' work: the activity log, and the live page on this PC"
+
+[dependencies]
+proto = { path = "../proto" }
+pipe = { path = "../pipe" }
+winbase = { path = "../winbase" }
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tracing = "0.1"
+
+[dependencies.windows]
+version = "0.62"
+features = ["Win32_Foundation", "Win32_Security", "Win32_Security_Cryptography", "Win32_Storage_FileSystem", "Win32_System_SystemInformation", "Win32_UI_Input_KeyboardAndMouse"]
