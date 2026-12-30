@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="token" content="{token}">
+<meta name="control" content="{control}">
+<meta name="color-scheme" content="dark">
+<title>iPhone</title>
+<link rel="stylesheet" href="page.css">
+<script src="hands.js" defer></script>
+<script src="page.js" defer></script>
+</head>
+<body>
+<main>
+<section id="screen" aria-label="The iPhone's screen">
+<textarea id="sink" aria-label="Keyboard for the iPhone" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false" tabindex="-1"></textarea>
+<canvas id="picture" tabindex="-1" width="1" height="1" hidden></canvas>
+<div id="why" role="status"><strong id="why-head">Connecting</strong><span id="why-more"></span></div>
+</section>
+<section id="side">
+<header>
+<h1 id="state" data-state="none" role="status">Connecting</h1>
+<div id="buttons">
+<button id="pause" type="button" title="Agents can look, but send nothing">Pause</button>
+<button id="drop" type="button" title="Let go of the iPhone at once, until you start iphone-mcp again">Drop</button>
+</div>
+<button id="hands" type="button" hidden>Take control</button>
+<div id="which"></div>
+<div id="pad" hidden>
+<div id="keys">
+<button id="home" type="button">Home</button>
+<button id="switcher" type="button">Apps</button>
+<button id="spotlight" type="button">Search</button>
+<button id="escape" type="button">Esc</button>
+<button id="keyboard" type="button">Keyboard</button>
+</div>
+<label><input id="lock" type="checkbox"> Lock the cursor to the iPhone</label>
+<label for="paste">Type a longer text. Each line break presses Return, which sends in some chats.</label>
+<textarea id="paste" rows="2" autocomplete="off" spellcheck="false"></textarea>
+<button id="typeit" type="button">Type it on the iPhone</button>
+<p>Ctrl works as Command. Your browser keeps some keys, such as Ctrl+W and Ctrl+T.</p>
+</div>
+<p id="how" hidden>The AI can look, but sends nothing. To end the pause, run <code>iphone-mcp resume</code> in a terminal.</p>
+<p id="said" role="alert" hidden></p>
+<div id="questions" role="status"></div>
+</header>
+<h2>Activity</h2>
+<ol id="activity"></ol>
+<p id="none">Nothing yet.</p>
+</section>
+</main>
+<noscript>This page needs JavaScript. It comes from iphone-mcp on this PC and loads nothing from the internet.</noscript>
+</body>
+</html>
