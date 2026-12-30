@@ -1,0 +1,521 @@
+//! `pick`: one wheel to one value, or on by so many rows. In strokes of whole rows that end at rest, each looked at.
+
+use super::*;
+use vision::{Picker, Wheel};
+
+/// Rows and strokes at most.
+const ROWS: i32 = 120;
+const STROKES: u32 = 16;
+const MOST: Duration = Duration::from_secs(20);
+/// Rows in one stroke while the values are in order.
+const STROKE: u32 = 10;
+/// A wheel springs back only after it came to rest.
+const WATCH: Duration = Duration::from_millis(600);
+
+/// The number that a row starts with, in the digits of any script, if nothing but a word follows.
+fn whole(s: &str) -> Option<i64> {
+    const ZEROS: [u32; 12] = [0x30, 0x660, 0x6f0, 0x966, 0x9e6, 0xa66, 0xae6, 0xbe6, 0xc66, 0xce6, 0xe50, 0xff10];
+    let digit = |c: char| ZEROS.iter().find_map(|z| (c as u32).checked_sub(*z).filter(|d| *d < 10));
+    let s = s.trim();
+    let n = s.chars().take_while(|c| digit(*c).is_some()).count();
+    let rest = || s.chars().skip(n);
+    ((1..=6).contains(&n) && !rest().any(|c| digit(c).is_some() || c.is_ascii_punctuation())).then(|| s.chars().map_while(digit).fold(0, |a, d| a * 10 + d as i64))
+}
+
+/// A word on its own means the same whatever its case, a number whatever its zeros. Nothing else is taken for the value.
+fn same(want: &str, have: &str) -> bool {
+    let words = |s: &str| s.split_whitespace().map(str::to_lowercase).collect::<Vec<_>>();
+    let bare = |s: &str| s.trim().chars().all(char::is_numeric);
+    words(want) == words(have) || bare(want) && whole(want).is_some() && whole(want) == whole(have)
+}
+
+fn at(w: &Wheel, by: i32) -> Option<&str> {
+    w.rows.iter().find(|r| r.by == by).and_then(|r| r.text.as_deref())
+}
+
+#[derive(Debug, PartialEq)]
+enum Next {
+    There,
+    /// Down the list, or up if negative.
+    Turn(i32),
+    /// With the values nearest to it.
+    Missing(Vec<String>),
+    /// The value in the middle can't be told.
+    Dark,
+    /// It doesn't stay where it is turned to.
+    Back,
+}
+
+/// The way to a value on a wheel of which only a few rows show.
+struct Search {
+    want: String,
+    /// The side it goes to, and whether the other one was tried.
+    side: i32,
+    turned: bool,
+    /// What was asked for last, and what stood in the middle then.
+    asked: i32,
+    from: Option<String>,
+    /// That stroke was sent again already: one can get lost.
+    again: bool,
+    /// Where it began, and how far from there.
+    first: Option<[Option<String>; 3]>,
+    away: i32,
+    seen: Vec<String>,
+}
+
+impl Search {
+    fn new(want: &str) -> Search {
+        Search { want: want.trim().into(), side: 0, turned: false, asked: 0, from: None, again: false, first: None, away: 0, seen: Vec::new() }
+    }
+
+    fn next(&mut self, w: &Wheel) -> Next {
+        let Some(value) = w.value.clone() else { return Next::Dark };
+        for t in w.rows.iter().filter_map(|r| r.text.clone()).chain([value.clone()]) {
+            if !self.seen.contains(&t) {
+                self.seen.push(t);
+            }
+        }
+        if same(&self.want, &value) {
+            return Next::There;
+        }
+        let still = self.asked != 0 && self.from.as_ref() == Some(&value);
+        let end = self.side != 0 && w.endless == Some(false) && !w.rows.iter().any(|r| r.by.signum() == self.side);
+        if still && !end && !self.again {
+            self.again = true;
+            return Next::Turn(self.asked);
+        }
+        if still && !end {
+            return Next::Back;
+        }
+        self.again = false;
+        let stuck = end;
+        let goal = whole(&self.want).filter(|_| self.want.chars().all(char::is_numeric));
+        if let (Some(goal), Some(n), Some(step)) = (goal, w.number, w.step.filter(|s| *s != 0)) {
+            if (goal - n) % step != 0 {
+                return Next::Missing(vec![(goal - (goal - n).rem_euclid(step.abs())).to_string(), (goal + (n - goal).rem_euclid(step.abs())).to_string()]);
+            }
+            if stuck {
+                // it goes no further that way. A wheel that starts over may still have it on the other side
+                if self.turned {
+                    return Next::Missing(self.near());
+                }
+                (self.turned, self.side) = (true, -self.side);
+            }
+            // it can stand in view on the other side, where the wheel starts over
+            let seen = w.rows.iter().filter(|r| r.by != 0 && r.text.as_deref().is_some_and(|t| same(&self.want, t))).map(|r| r.by).min_by_key(|b| b.abs());
+            let straight = ((goal - n) / step).clamp(-ROWS as i64, ROWS as i64) as i32;
+            // the other way round it could be passed unseen
+            let by = seen.unwrap_or(if self.turned && straight.signum() != self.side { self.side * self.reach(w) } else { straight });
+            return self.turn(by, value);
+        }
+        // words, or numbers of which only one can be read
+        if let Some(by) = w.rows.iter().filter(|r| r.by != 0 && r.text.as_deref().is_some_and(|t| same(&self.want, t))).map(|r| r.by).min_by_key(|b| b.abs()) {
+            return self.turn(by, value);
+        }
+        let place = [-1, 0, 1].map(|b| if b == 0 { Some(value.clone()) } else { at(w, b).map(str::to_owned) });
+        if self.first.as_ref().is_some_and(|f| *f == place) && self.away.abs() > 2 && !stuck {
+            // once around
+            return Next::Missing(self.near());
+        }
+        self.first.get_or_insert(place);
+        if self.side == 0 {
+            self.side = 1;
+        }
+        // the side may have been chosen only now
+        if stuck || w.endless == Some(false) && !w.rows.iter().any(|r| r.by.signum() == self.side) {
+            if self.turned {
+                return Next::Missing(self.near());
+            }
+            (self.turned, self.side) = (true, -self.side);
+        }
+        self.turn(self.side * self.reach(w), value)
+    }
+
+    /// So far that the last row that was read comes back on the other side.
+    fn reach(&self, w: &Wheel) -> i32 {
+        w.rows.iter().filter(|r| r.by.signum() == self.side && r.text.is_some()).map(|r| 2 * r.by.abs()).max().unwrap_or(1)
+    }
+
+    fn turn(&mut self, by: i32, value: String) -> Next {
+        self.from = Some(value);
+        (self.asked, self.side) = (by, by.signum());
+        Next::Turn(by)
+    }
+
+    /// What of that was really done.
+    fn went(&mut self, by: i32) {
+        self.asked = by;
+        self.away += by;
+    }
+
+    fn near(&self) -> Vec<String> {
+        let mut v: Vec<(f32, &String)> = self.seen.iter().map(|s| (vision::similarity(s, &self.want), s)).collect();
+        v.sort_by(|a, b| b.0.total_cmp(&a.0));
+        v.into_iter().take(5).map(|x| x.1.clone()).collect()
+    }
+}
+
+/// How many rows the wheel went on from `a` to `b`, told by the rows in both. None: too little to tell, or it's not clear.
+fn turned(a: &Wheel, b: &Wheel) -> Option<i32> {
+    if let (Some(x), Some(y), Some(s)) = (a.number, b.number, a.step.filter(|s| *s != 0 && b.step == Some(*s)))
+        && a.endless != Some(true) && b.endless != Some(true)
+    {
+        return ((y - x) % s == 0).then(|| ((y - x) / s) as i32);
+    }
+    let all = |w: &Wheel| w.rows.iter().filter_map(|r| Some((r.by, if r.by == 0 { w.value.clone() } else { r.text.clone() }?))).collect::<Vec<_>>();
+    let (a, b) = (all(a), all(b));
+    let mut fits: Vec<i32> = Vec::new();
+    for n in -8..=8 {
+        let pairs: Vec<bool> = a.iter().filter_map(|(by, t)| b.iter().find(|(c, _)| *c == by - n).map(|(_, u)| t == u)).collect();
+        // one row in both is enough only if its text stands nowhere else
+        let alone = a.iter().any(|(by, t)| b.iter().any(|(c, u)| *c == by - n && t == u) && a.iter().filter(|x| x.1 == *t).count() == 1 && b.iter().filter(|x| x.1 == *t).count() == 1);
+        if !pairs.is_empty() && pairs.iter().all(|p| *p) && (pairs.len() > 1 || alone) {
+            fits.push(n);
+        }
+    }
+    if let [n] = fits[..] { Some(n) } else { None }
+}
+
+fn said(p: &Picker) -> String {
+    p.wheels.iter().map(|w| w.value.as_deref().unwrap_or("?")).collect::<Vec<_>>().join(" ")
+}
+
+/// Which other wheels show another value now.
+fn others(a: &Picker, b: &Picker) -> Vec<String> {
+    if a.wheels.len() != b.wheels.len() {
+        return Vec::new();
+    }
+    a.wheels.iter().zip(&b.wheels).enumerate().filter(|(i, _)| *i != b.at).filter_map(|(_, (x, y))| Some((x.value.as_ref()?, y.value.as_ref()?))).filter(|(x, y)| x != y).map(|(x, y)| format!("'{x}' to '{y}'")).collect()
+}
+
+impl Exec<'_> {
+    pub(super) fn pick(&mut self, target: &Target, value: Option<&str>, by: Option<i32>, most: Duration) -> Result<()> {
+        if value.is_some_and(|v| v.trim().is_empty()) || by.is_some_and(|n| n == 0 || n.abs() > ROWS) {
+            return Err(Error::new(Code::BadRequest, format!("`value` is empty, or `by` is not 1 to {ROWS} rows either way")));
+        }
+        self.fine_enough()?;
+        let s = self.locate(target, most, false)?;
+        self.bare_place(s)?;
+        let (first, at) = self.wheels(s)?;
+        match (value, by) {
+            (Some(v), None) => self.pick_value(v, first, at),
+            (None, Some(n)) => self.pick_rows(n, first, at),
+            _ => Err(Error::new(Code::BadRequest, "`pick` needs one of `value` and `by`")),
+        }
+    }
+
+    /// The picker at a place, and the place in the middle of that wheel.
+    fn wheels(&mut self, s: Spot) -> Result<(Picker, Spot)> {
+        let f = self.now()?;
+        let lines = self.lines(&f)?;
+        // of an open Spotlight nothing may be read beyond `lines`
+        let whole = matches!(self.spotlight_part(&f)?, Part::All);
+        let t = Instant::now();
+        let u = self.u;
+        let again = |v: &[Rect]| if whole { u.reader().read_each(&f.planes(), v).unwrap_or_default() } else { Vec::new() };
+        let r = vision::picker_again(&f.planes(), &lines, s.p, &again);
+        self.clock.vision += t.elapsed();
+        let p = r.map_err(|why| self.no_wheel(why))?;
+        let at = (p.wheels[p.at].bounds.center().0, p.band.center().1);
+        Ok((p, Spot { p: at, size: size_of(&f) }))
+    }
+
+    /// The same after an input. One look can meet the wheel or something over it still moving.
+    fn wheels_after(&mut self, s: Spot) -> Result<Picker> {
+        for _ in 0..2 {
+            match self.wheels(s) {
+                Err(e) if e.code == Code::NotConfirmed => self.wait(self.pace.launch)?,
+                r => return Ok(r?.0),
+            }
+        }
+        Ok(self.wheels(s)?.0)
+    }
+
+    fn no_wheel(&self, why: &str) -> Error {
+        if self.sent {
+            return unproven(format!("The wheel was turned and can't be read any more ({why}). Look before you do anything"));
+        }
+        Error::new(Code::TargetNotFound, format!("Not a wheel as far as this picture tells ({why}), so nothing was touched. A day in a calendar is a `tap`; give `at` in the middle of the wheel's column"))
+    }
+
+    /// One stroke. Gives how far it was sent, the picker after it, and where its wheel is.
+    fn turn(&mut self, p: &Picker, s: Spot, rows: i32) -> Result<(i32, Picker)> {
+        let pt = vision::point_scale(s.size.0, s.size.1);
+        // from the row beside the middle that leaves more room. Should the stroke get lost and arrive as a tap, it turns the wheel by
+        // one; in the middle it could open the number pad
+        let from = Spot { p: (s.p.0, s.p.1 + p.travel * rows.signum() as f32), ..s };
+        let to = Spot { p: (from.p.0, (from.p.1 - p.travel * rows as f32).clamp(0.0, s.size.1 as f32 - 1.0)), ..from };
+        let was = self.reconnected;
+        self.reach(&[from.point(), to.point()], s.size)?;
+        if self.reconnected != was {
+            // the pointer was moved about until it showed, and may lie on the wheel
+            self.park_aside(s)?;
+            if self.wheels(s)?.0.wheels[p.at].value != p.wheels[p.at].value {
+                return Err(stale());
+            }
+        }
+        let (row, mut n) = ((p.travel / pt) as f64, 0);
+        self.clear_button(from)?;
+        let home = self.home_again();
+        self.finger_from(from.point(), from.size)?;
+        self.path.go(from.p);
+        self.path.go((from.p.0, from.p.1 - p.travel * rows as f32));
+        let at = from.point();
+        self.app_still_shows()?;
+        self.may_open = home;
+        self.input(true, |h| {
+            n = h.rows(at, row, rows, STROKE)?;
+            Ok(())
+        })?;
+        self.may_open = false;
+        self.park_aside(s)?;
+        self.still_readable()?;
+        let now = self.wheels_after(s)?;
+        if (now.band.center().1 - p.band.center().1).abs() > 0.4 * p.travel || now.wheels.len() != p.wheels.len() {
+            return Err(unproven("The page itself moved, not only the wheel. Look before you do anything".into()));
+        }
+        Ok((n, now))
+    }
+
+    /// The wheel still shows the same a while after it came to rest.
+    fn wheel_stays(&mut self, p: Picker, s: Spot) -> Result<std::result::Result<Picker, Picker>> {
+        self.wait(WATCH)?;
+        self.settle()?;
+        let now = self.wheels_after(s)?;
+        Ok(if now.wheels[now.at].value == p.wheels[p.at].value { Ok(now) } else { Err(now) })
+    }
+
+    fn pick_value(&mut self, want: &str, first: Picker, s: Spot) -> Result<()> {
+        let (mut search, mut p, start) = (Search::new(want), first.clone(), Instant::now());
+        let mut dark = 0;
+        for stroke in 0.. {
+            self.may_go_on()?;
+            let next = search.next(&p.wheels[p.at]);
+            let by = match next {
+                Next::There if stroke == 0 => {
+                    self.notes.push(format!("The wheel stood at '{want}' already. Wheels: {}", said(&p)));
+                    return Ok(());
+                }
+                Next::There => {
+                    let now = match self.wheel_stays(p, s)? {
+                        Ok(now) => now,
+                        Err(now) => return Err(refused(format!("The wheel went back by itself, so '{want}' can't be chosen here now. Wheels: {}{}", said(&now), changed(&first, &now)))),
+                    };
+                    self.notes.push(format!("Wheels: {}{}", said(&now), changed(&first, &now)));
+                    return Ok(());
+                }
+                Next::Turn(by) => by,
+                Next::Missing(near) => {
+                    let e = if self.sent { refused(format!("'{want}' is not on this wheel. It stands at another value now: {}", said(&p))) } else { refused(format!("'{want}' is not on this wheel. Nothing was touched")) };
+                    return Err(e.closest(near));
+                }
+                Next::Back => return Err(refused(format!("The wheel goes back to '{}' by itself, so '{want}' can't be chosen here now. Wheels: {}{}", p.wheels[p.at].value.as_deref().unwrap_or("?"), said(&p), changed(&first, &p)))),
+                Next::Dark => {
+                    dark += 1;
+                    // a highlight or our own pointer can lie over the row
+                    if dark < 3 {
+                        self.wait(self.pace.launch)?;
+                        p = self.wheels(s)?.0;
+                        continue;
+                    }
+                    let why = "The value in the middle of the wheel can't be read. Turn it with `by` and look";
+                    return Err(if self.sent { unproven(why.into()) } else { refused(format!("{why}. Nothing was touched")) });
+                }
+            };
+            if stroke >= STROKES || start.elapsed() > MOST {
+                // a long list in no order that shows
+                let on = if search.side > 0 && !search.turned { ". The same `pick` again goes on from here, down the list" } else { "" };
+                return Err(unproven(format!("'{want}' did not come within {STROKES} strokes. Wheels: {}{on}", said(&p))));
+            }
+            let before = p.wheels[p.at].clone();
+            let (n, now) = self.turn(&p, s, by)?;
+            search.went(n);
+            if turned(&before, &now.wheels[now.at]) == Some(n) {
+                self.u.note_mouse(Mouse::Taken);
+            }
+            p = now;
+        }
+        unreachable!("the strokes are counted")
+    }
+
+    fn pick_rows(&mut self, rows: i32, first: Picker, s: Spot) -> Result<()> {
+        let (mut left, mut p) = (rows, first.clone());
+        for _ in 0..ROWS {
+            self.may_go_on()?;
+            // no further than rows that show before and after
+            let w = &p.wheels[p.at];
+            let seen = w.rows.iter().filter(|r| r.by.signum() == left.signum()).map(|r| r.by.abs()).max().unwrap_or(1).max(1);
+            let (_, now) = self.turn(&p, s, left.signum() * left.abs().min(seen))?;
+            let Some(n) = turned(w, &now.wheels[now.at]) else {
+                return Err(unproven(format!("The wheel was turned, but its rows can't be read, so how far is not known. {} of {rows} rows are certain. Look", rows - left)));
+            };
+            if n == 0 {
+                return Err(refused(format!("The wheel is at its end after {} of {rows} rows. Wheels: {}", rows - left, said(&now))));
+            }
+            self.u.note_mouse(Mouse::Taken);
+            (left, p) = (left - n, now);
+            if left == 0 {
+                break;
+            }
+        }
+        if left != 0 {
+            return Err(unproven(format!("The wheel was turned {} of {rows} rows and did not get further. Wheels: {}. Look", rows - left, said(&p))));
+        }
+        match self.wheel_stays(p, s)? {
+            Ok(now) => self.notes.push(format!("Wheels: {}{}", said(&now), changed(&first, &now))),
+            Err(now) => return Err(refused(format!("The wheel went back by itself. Wheels: {}", said(&now)))),
+        }
+        Ok(())
+    }
+}
+
+fn changed(a: &Picker, b: &Picker) -> String {
+    let v = others(a, b);
+    if v.is_empty() { String::new() } else { format!(". Changed by itself: {}", v.join(", ")) }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use vision::WheelRow;
+
+    /// What shows of a wheel of these values: `reach` rows on either side, read as far as `clear`.
+    fn wheel(all: &[&str], at: i32, endless: bool, reach: i32, clear: i32) -> Wheel {
+        let n = all.len() as i32;
+        let get = |i: i32| if endless { Some(all[i.rem_euclid(n) as usize]) } else { all.get(usize::try_from(i).ok()?).copied() };
+        let rows = (-reach..=reach).filter_map(|by| Some(WheelRow { by, bounds: Rect::default(), text: Some(get(at + by)?).filter(|_| by.abs() <= clear).map(Into::into) })).collect::<Vec<_>>();
+        let num = |by| get(at + by).and_then(whole);
+        let step = [(0, 1), (-1, 0), (1, 2)].iter().filter_map(|(a, b)| Some(num(*b)? - num(*a)?)).min_by_key(|s| s.abs());
+        let end = !endless && (at < reach || at + reach >= n);
+        Wheel { bounds: Rect::default(), rows, value: get(at).map(Into::into), number: num(0), step, endless: if end { Some(false) } else { None }, sure: 0.9, why: "" }
+    }
+
+    /// Plays a search to its end. Gives the last answer, the row it stands at, and the strokes.
+    fn play(all: &[&str], start: i32, endless: bool, want: &str) -> (Next, i32, u32) {
+        let (mut s, mut at, n) = (Search::new(want), start, all.len() as i32);
+        for stroke in 0..200 {
+            match s.next(&wheel(all, at, endless, 3, 2)) {
+                Next::Turn(by) => {
+                    let by = by.clamp(-(STROKE as i32), STROKE as i32);
+                    s.went(by);
+                    at = if endless { (at + by).rem_euclid(n) } else { (at + by).clamp(0, n - 1) };
+                }
+                end => return (end, at, stroke),
+            }
+        }
+        panic!("no end: {want}")
+    }
+
+    fn text(v: impl IntoIterator<Item = i64>, pad: usize) -> Vec<String> {
+        v.into_iter().map(|n| format!("{n:0pad$}")).collect()
+    }
+
+    #[test]
+    fn every_value_is_found_from_every_start() {
+        let minutes = text(0..60, 2);
+        let fives = text((0..60).step_by(5), 2);
+        let years = text((1950..=2050).rev(), 4);
+        let hours: Vec<String> = [12].into_iter().chain(1..12).map(|h: i64| h.to_string()).collect();
+        let words = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"].map(String::from).to_vec();
+        for (all, endless) in [(&minutes, true), (&minutes, false), (&fives, true), (&years, false), (&hours, true), (&hours, false), (&words, true), (&words, false)] {
+            let v: Vec<&str> = all.iter().map(|s| s.as_str()).collect();
+            for start in (0..v.len()).step_by(v.len() / 6) {
+                for want in 0..v.len() {
+                    let (end, at, strokes) = play(&v, start as i32, endless, v[want]);
+                    assert_eq!((end, at as usize), (Next::There, want), "{endless} {} from {}", v[want], v[start]);
+                    assert!(strokes <= STROKES, "{} from {}: {strokes}", v[want], v[start]);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn what_is_not_there_ends_and_never_loops() {
+        let fives = text((0..60).step_by(5), 2);
+        let v: Vec<&str> = fives.iter().map(|s| s.as_str()).collect();
+        assert_eq!(play(&v, 3, true, "7"), (Next::Missing(vec!["5".into(), "10".into()]), 3, 0));
+        let days = text(1..=30, 0);
+        let v: Vec<&str> = days.iter().map(|s| s.as_str()).collect();
+        assert!(matches!(play(&v, 3, false, "31").0, Next::Missing(_)));
+        let months = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August"];
+        for endless in [true, false] {
+            let (end, _, strokes) = play(&months, 2, endless, "June");
+            let Next::Missing(near) = end else { panic!("{end:?}") };
+            assert!(near.contains(&"Juni".into()) && strokes < 8, "{near:?} {strokes}");
+        }
+        assert!(matches!(play(&["AM", "PM"], 0, false, "Noon").0, Next::Missing(_)));
+    }
+
+    #[test]
+    fn a_stroke_that_got_lost_is_no_end() {
+        let minutes = text(0..60, 2);
+        let v: Vec<&str> = minutes.iter().map(|s| s.as_str()).collect();
+        for lost in 0..4 {
+            let (mut s, mut at) = (Search::new("52"), 10);
+            for stroke in 0..20 {
+                match s.next(&wheel(&v, at, true, 3, 2)) {
+                    Next::Turn(by) => {
+                        s.went(by.clamp(-10, 10));
+                        at += if stroke == lost { 0 } else { by.clamp(-10, 10) };
+                    }
+                    end => {
+                        assert_eq!((end, at), (Next::There, 52), "{lost}");
+                        break;
+                    }
+                }
+            }
+        }
+    }
+
+    /// A day outside the limits: it rests there and goes back before anybody looks.
+    #[test]
+    fn a_wheel_that_goes_back_is_not_searched_the_other_way() {
+        let days = text(1..=31, 0);
+        let v: Vec<&str> = days.iter().map(|s| s.as_str()).collect();
+        let (mut s, mut at) = (Search::new("28"), 10);
+        for _ in 0..9 {
+            match s.next(&wheel(&v, at, false, 3, 2)) {
+                Next::Turn(by) => {
+                    assert!(by > 0, "{at}: {by}");
+                    s.went(by.min(10));
+                    at = (at + by.min(10)).min(20);
+                }
+                end => return assert_eq!((end, at), (Next::Back, 20)),
+            }
+        }
+        panic!("no end");
+    }
+
+    #[test]
+    fn close_words_are_other_values() {
+        assert!(same("juli", "Juli") && !same("Juli", "Juni") && !same("May", "Mayor"));
+        assert!(same("5", "05") && same("05", "5") && same("7", "٧") && same("3", "3 min") && !same("3", "30") && !same("3 min", "3 hours"));
+        assert!(same("Wed 6 Jan", "Wed 6 Jan") && !same("6", "Wed 6 Jan"));
+        assert_eq!((whole("14日"), whole("3:15"), whole("0"), whole("x1")), (Some(14), None, Some(0), None));
+    }
+
+    #[test]
+    fn a_wheel_that_can_not_be_read_is_not_turned() {
+        let mut w = wheel(&["a", "b", "c"], 1, false, 1, 1);
+        w.value = None;
+        assert_eq!(Search::new("c").next(&w), Next::Dark);
+    }
+
+    #[test]
+    fn rows_are_counted_by_what_stays_in_view() {
+        let all = ["ash", "beech", "cedar", "date", "elm", "fig", "gum", "holly"];
+        let at = |i, endless| wheel(&all, i, endless, 2, 2);
+        for n in -2..=2 {
+            assert_eq!(turned(&at(3, false), &at(3 + n, false)), Some(n), "{n}");
+            assert_eq!(turned(&at(0, true), &at((n + 8) % 8, true)), Some(n), "{n}");
+        }
+        assert_eq!(turned(&at(0, false), &at(7, false)), None, "nothing in both");
+        let mute = |i| wheel(&all, i, false, 2, -1);
+        let (mut a, mut b) = (mute(3), mute(4));
+        (a.value, b.value) = (None, None);
+        assert_eq!(turned(&a, &b), None);
+        // every other row the same: it could have gone on by any even number
+        let twice = ["on", "off", "on", "off", "on", "off", "on", "off"];
+        assert_eq!(turned(&wheel(&twice, 3, false, 2, 2), &wheel(&twice, 5, false, 2, 2)), None);
+    }
+}
