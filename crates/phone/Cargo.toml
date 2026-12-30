@@ -1,0 +1,10 @@
+[package]
+name = "phone"
+version.workspace = true
+license.workspace = true
+edition = "2021"
+description = "What the observer needs from a phone: eyes, hands, services. Real ones and mocks implement it"
+
+[dependencies]
+proto = { path = "../proto" }
+capture = { path = "../capture" }
