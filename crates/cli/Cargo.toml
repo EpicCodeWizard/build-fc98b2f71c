@@ -1,0 +1,55 @@
+[package]
+name = "iphone-mcp"
+version.workspace = true
+license.workspace = true
+edition = "2024"
+description = "Lets an AI agent see and operate an iPhone from Windows, over MCP"
+
+[features]
+# for `--profile spike` builds that run from the target folder; never for a release
+dev = ["setup/dev"]
+
+[dependencies]
+airplay = { path = "../airplay" }
+bench = { path = "../bench" }
+proto = { path = "../proto" }
+pipe = { path = "../pipe" }
+mcp = { path = "../mcp" }
+observer = { path = "../observer" }
+remote = { path = "../remote" }
+setup = { path = "../setup" }
+shell = { path = "../shell" }
+usb = { path = "../usb" }
+view = { path = "../view" }
+winbase = { path = "../winbase" }
+serde = "1"
+serde_json = "1"
+tokio = { version = "1", default-features = false, features = ["rt", "net", "time"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "registry", "std"] }
+
+[dependencies.windows]
+version = "0.62"
+features = [
+  "Win32_Foundation",
+  "Win32_Graphics_Gdi",
+  "Win32_Security",
+  "Win32_System_Diagnostics_ToolHelp",
+  "Win32_System_LibraryLoader",
+  "Win32_System_Threading",
+  "Win32_UI_Shell",
+  "Win32_UI_WindowsAndMessaging",
+]
+
+[dev-dependencies]
+phone = { path = "../phone" }
+serde_json = "1"
+futures-util = { version = "0.3", default-features = false, features = ["std", "sink"] }
+tokio = { version = "1", default-features = false, features = ["rt-multi-thread", "macros"] }
+tokio-tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }
+testkit = { path = "../testkit" }
+vision = { path = "../vision" }
+
+[dev-dependencies.windows]
+version = "0.62"
+features = ["Win32_System_Console", "Win32_System_Pipes", "Win32_Storage_FileSystem"]

@@ -1,0 +1,70 @@
+* { box-sizing: border-box; margin: 0; }
+[hidden] { display: none !important; }
+html { height: 100%; }
+body { height: 100%; background: #101112; color: #e4e4e2; font: 14px/1.45 "Segoe UI", system-ui, sans-serif; }
+main { height: 100%; display: flex; gap: 20px; padding: 16px; }
+#screen { flex: 1 1 0; min-width: 0; min-height: 0; display: flex; align-items: center; justify-content: center; }
+#picture { touch-action: none; user-select: none; outline: none; display: block; max-width: 100%; max-height: 100%; border: 1px solid #2c2e30; border-radius: 10px; }
+.mine #picture { border-color: #9ec1ff; }
+#why { max-width: 32ch; text-align: center; display: grid; gap: 6px; color: #a3a5a6; text-wrap: balance; }
+#why strong { color: #e4e4e2; font-size: 17px; font-weight: 600; }
+#side { flex: 0 1 340px; min-width: 240px; min-height: 0; display: flex; flex-direction: column; }
+header { display: grid; gap: 12px; padding-bottom: 14px; border-bottom: 1px solid #2c2e30; }
+h1 { font-size: 17px; font-weight: 600; overflow-wrap: anywhere; }
+h1[data-state=yours] { color: #9ec1ff; }
+h1[data-state=working] { color: #8fd19e; }
+h1[data-state=paused], h1[data-state=dropped] { color: #e8c170; }
+h1[data-state=stopped], h1[data-state=none] { color: #a3a5a6; }
+h2 { font-size: 13px; font-weight: 600; color: #a3a5a6; padding: 12px 0 6px; }
+#buttons { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+button { font: inherit; font-weight: 600; color: #e4e4e2; background: #212325; border: 1px solid #3a3d40; border-radius: 6px; padding: 7px 10px; cursor: pointer; }
+button:hover { background: #2b2e30; }
+button:focus-visible { outline: 2px solid #9ec1ff; outline-offset: 2px; }
+button:disabled { opacity: .45; cursor: default; }
+#drop { background: #7a2622; border-color: #a03a34; }
+#drop:hover:enabled { background: #8f2e29; }
+#hands { background: #24384f; border-color: #3d5f85; }
+#hands:hover:enabled { background: #2c4664; }
+#screen { position: relative; }
+/* it has to be there for the keyboard, and in no way */
+#sink { position: absolute; left: 0; top: 0; width: 1px; height: 1px; padding: 0; border: 0; opacity: 0; resize: none; pointer-events: none; font-size: 16px; }
+#pad, #word { display: grid; gap: 8px; color: #a3a5a6; }
+#word div { display: flex; gap: 8px; }
+#say { flex: 1; min-width: 0; font: inherit; color: #e4e4e2; background: #17191a; border: 1px solid #3a3d40; border-radius: 6px; padding: 6px 8px; }
+#say:focus-visible { outline: 2px solid #9ec1ff; outline-offset: 1px; }
+#heard:empty { display: none; }
+#which { display: grid; gap: 6px; }
+#which:empty { display: none; }
+#keys { display: flex; flex-wrap: wrap; gap: 6px; }
+#keys button { flex: 1 1 auto; padding: 5px 8px; font-weight: 400; }
+#paste { font: inherit; color: #e4e4e2; background: #17191a; border: 1px solid #3a3d40; border-radius: 6px; padding: 6px 8px; resize: vertical; }
+#paste:focus-visible { outline: 2px solid #9ec1ff; outline-offset: 1px; }
+#how { color: #a3a5a6; }
+code { font-family: Consolas, monospace; color: #e4e4e2; }
+#said { color: #e8c170; }
+#questions { display: grid; gap: 10px; max-height: 45vh; overflow-y: auto; }
+#questions:empty { display: none; }
+article { border: 1px solid #7d6632; border-radius: 6px; padding: 10px 12px; display: grid; gap: 6px; }
+article h2 { padding: 0; font-size: 15px; color: #e8c170; overflow-wrap: anywhere; }
+dl { display: grid; grid-template-columns: max-content 1fr; gap: 3px 10px; }
+dt { color: #a3a5a6; }
+dd { margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+article p { color: #a3a5a6; }
+ol { list-style: none; padding: 0; overflow-y: auto; min-height: 0; scrollbar-color: #3a3d40 transparent; }
+li { display: grid; grid-template-columns: 8ch 1fr auto; column-gap: 10px; padding: 5px 4px 5px 0; border-bottom: 1px solid #1c1e1f; }
+li time, li .took { color: #8b8e90; font-variant-numeric: tabular-nums; }
+li .what { overflow-wrap: anywhere; }
+li .more { grid-column: 2 / -1; color: #8b8e90; overflow-wrap: anywhere; }
+li.failed .more { color: #ef9a92; }
+#none { color: #8b8e90; }
+noscript { position: fixed; inset: 0; background: #101112; padding: 24px; }
+
+@media (max-width: 620px) and (orientation: portrait) {
+  main { flex-direction: column; gap: 12px; padding: 10px; }
+  #screen { flex: 1 1 62%; }
+  #side { flex: 0 1 38%; min-width: 0; overflow-y: auto; }
+  #questions { max-height: none; overflow: visible; }
+  ol { overflow: visible; }
+  header { gap: 8px; padding-bottom: 8px; }
+  h2 { padding: 6px 0 2px; }
+}

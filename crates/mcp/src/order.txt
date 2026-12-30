@@ -1,0 +1,35 @@
+# The order of everything an agent reads, the most used first. Changing it needs no code; a test finds what doesn't fit.
+# How it was found: 100 requests played through on paper, counted by weight (USAGE.md).
+
+tools: batch screen device manage phones setup help
+
+# In the text of `batch`, with their fields. a|b: one of them, ?: may be left out. What isn't built yet is left out.
+everyday: tap target
+everyday: open_app name expect?
+everyday: type text into? replace? submit?
+everyday: wait_for text|gone|any stop_on?
+everyday: scroll direction amount?
+everyday: scroll_to text
+everyday: read until?
+everyday: back
+everyday: pick at value
+everyday: set_switch text on
+everyday: assert text|gone|app
+everyday: open_url url
+everyday: swipe direction target?
+everyday: key keys times?
+everyday: home
+everyday: close_app name
+everyday: long_press target
+
+# After those, by area, with what they need. Only here if the table alone would say too little.
+brief: drag target to_text|to_at
+brief: choose target item
+
+areas: touch lists forms checks popups info files apps notifications logs media record power scripts
+
+# Within `help` and the lists of `device` and `manage`. Whatever isn't here comes last.
+names: tap type swipe key open_app home close_app open_url long_press drag double_tap pinch screenshot zoom
+names: scroll read back scroll_to go reveal pick set_switch set_slider choose wait_for assert answer
+names: info files apps notifications crashes crash log diagnose code battery storage orientation
+names: pull install uninstall notifications_clear media usb_mode record_start record_stop push packets delete restart
