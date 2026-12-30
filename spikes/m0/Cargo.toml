@@ -1,0 +1,21 @@
+[package]
+name = "m0"
+version.workspace = true
+license.workspace = true
+edition.workspace = true
+description = "Milestone 0 hardware checks. Throwaway: nothing in the product depends on it"
+
+[dependencies]
+winbase = { path = "../../crates/winbase" }
+logging = { path = "../../crates/logging" }
+usb = { path = "../../crates/usb" }
+capture = { path = "../../crates/capture" }
+setup = { path = "../../crates/setup" }
+bt = { path = "../../crates/bt" }
+input = { path = "../../crates/input" }
+idevice = { version = "0.1.69", default-features = false, features = ["ring", "usbmuxd", "pair", "syslog_relay"] }
+plist = "1"
+uuid = { version = "1", features = ["v4"] }
+tokio = { version = "1", features = ["rt-multi-thread", "sync", "time", "macros"] }
+tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "env-filter"] }
+windows = { version = "0.62", features = ["Devices_Bluetooth", "Devices_Enumeration", "Win32_Foundation"] }
