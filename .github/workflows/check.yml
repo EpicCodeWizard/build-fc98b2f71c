@@ -1,0 +1,22 @@
+name: check
+on: push
+permissions: { contents: read }
+jobs:
+  check:
+    runs-on: windows-2025
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include: [{"n": 0, "args": "test -p observer --no-fail-fast --locked --test gate -- return_answers_no_question_that_a_tap a_row_that_only_lights_up a_page_that_came_instead_of_a_menu a_finger_that_is_down_goes_nowhere return_goes_into_spotlight_only_if a_way_round_a_corner"}, {"n": 1, "args": "test -p observer --no-fail-fast --locked --test spotlight -- nothing_private_comes_out_of_an_open_spotlight the_home_screen_stays_in_view a_home_screen_that_came_without_us a_look_before_the_input_does_not_count a_look_beside_a_batch"}, {"n": 2, "args": "test -p observer -p eyes --no-fail-fast --locked --lib --test record --test tools -- every_code_stays_hidden_for_its_own_time text_for_an_app_that_ended_calls_nobody pictures_that_are_handed_over_after sound_that_is_handed_over_late a_home_screen_that_nothing_proves"}, {"n": 3, "args": "test -p observer -p airplay -p pipe -p iphone-mcp --no-fail-fast --locked -- shared_and_circular_lists the_admin_lock_keeps_others_out nothing_is_taken_or_pressed_unless once_the_driver_is_gone_nothing_ends_it"}]
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: Swatinem/rust-cache@v2
+        with: { shared-key: "deps-${{ matrix.n == 0 && 'all' || 'obs' }}", save-if: "${{ github.ref == 'refs/heads/main' && matrix.n < 2 }}", cache-on-failure: true }
+      - shell: bash
+        env: { CARGO_INCREMENTAL: 0 }
+        run: cargo ${{ matrix.args }} 2>&1 | tee run${{ matrix.n }}.log; exit ${PIPESTATUS[0]}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "log${{ matrix.n }}", path: "run*.log", retention-days: 1 }

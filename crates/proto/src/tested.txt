@@ -1,0 +1,30 @@
+# What was tested, and where. README, `doctor --tested` and `help tested` all come from here; a test compares README with it.
+# One line each: phone | limit | simulator | never, then what, then what is known. `limit`: it ran on a real iPhone and fell short, or only in
+# part. Only what docs/hardware-results.md or the operator's notes record counts as phone. Name the day and the build. No names of people or PCs.
+on | iPhone14,8 | iPhone 14 Plus | 26.4.2
+pc | Windows 11 Home
+
+phone | Open an app and go Home again | 360 of 360, with Calendar and InputProbe, our test app. Build 0.1.0, 28 Dec 2026
+phone | Taps, typing, pages turned by a swipe, scrolling up and down | In InputProbe, by build 0.1.0 on 28 Dec: 40 of 40 pages, 70 of 70 scrolls at most 2 points off, 6 of 6 typing tasks. Taps: 50 of 50 on 27 Dec, by a test program
+phone | Switching the iPhone's USB driver, giving it back, and the program's own uninstall | Once each on 27 Dec, by builds before 0.1.0
+phone | Trust and the Bluetooth pairing | On 27 Dec, by test programs
+phone | `stop` while the AI scrolls | Once on 28 Dec: the last input came 0.15 s after it
+
+limit | Nine kinds of tasks in a long run | Not passed: ended at its 6th failure, where 5 were allowed; 46 of 52 were right. No wrong tap and no false "done". Build 0.1.0, 28 Dec
+limit | Scrolling left and right | Exact up to 80 points. Further, it stopped after about 130 points and said that it wasn't sure
+limit | An app that lies on its side | Turned one way only: presses in the far half are refused
+limit | Recording the screen | Three short checks passed on 28 Dec. Sound and long recordings: simulator only
+
+simulator | Notifications and one-time codes | It would have read other people's messages
+simulator | Files, photos, logs, crash reports, installing and deleting apps | It would have shown private data
+simulator | Opening web addresses, quitting an app |
+simulator | What the AI may not do without your yes, blocked apps, and what is held back while the iPhone is locked |
+simulator | Using the iPhone yourself from this PC: the page in the browser and the terminal |
+simulator | Repairing a lost Bluetooth pairing |
+
+never | The installer: installing, updating, uninstalling in Windows Settings | Its files are compared one by one
+never | Another iPhone, another iOS version, an iPhone in another language, two iPhones at once | Three screen sizes in the simulator
+never | Windows 10, another PC or Bluetooth adapter, a PC without Apple's software |
+never | Wi-Fi in place of the cable | It is off unless you turn it on
+never | Remote access with a real relay, AI client and iPhone together |
+never | Claude Desktop | Claude Code did connect
