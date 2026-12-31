@@ -1,0 +1,168 @@
+//! What a step of ours can bring up besides a page of the app: the app switcher and Spotlight show private things, also where the step
+//! was not known to lead there. They are hidden like the ones that were asked for, and `home` leads out.
+//!
+//! It is only about our own steps. Nobody finds out whether the user has the phone in hand: they press DROP or pause before they use
+//! it themselves. To notice that is planned, see "Later" in the README.
+
+use std::sync::atomic::Ordering::{Relaxed, SeqCst};
+use std::time::{Duration, Instant};
+
+use phone::{Frame, VideoState};
+use proto::{Code, Error, Result};
+use vision::Thumb;
+
+use crate::exec::share;
+use crate::lock;
+use crate::searching::HIDDEN;
+use crate::unit::Unit;
+
+pub(crate) const MOVES: &str = "The page is still moving";
+/// Another screen, and not only something on it.
+const WHOLE: f32 = 0.3;
+/// What one of our inputs brings up can take this long. A guess.
+const OURS: Duration = Duration::from_secs(3);
+/// Whatever comes in is there after this long. A guess with room: how long iOS takes for it isn't measured.
+const FADE: Duration = Duration::from_millis(900);
+/// No newer picture for so long, and nothing on the screen moves.
+const QUIET: Duration = Duration::from_millis(100);
+
+/// What an input of ours can change.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Brings {
+    Screen,
+    /// The same, and it was asked for something that lies over the app: Notification Center, or the menu's way to one of them.
+    Cover,
+    /// The wheel: other rows of the page there is.
+    Rows,
+    /// The pointer on its way.
+    Nothing,
+}
+
+/// The last input that can have brought up another screen.
+#[derive(Default)]
+pub(crate) struct Brought(Option<Last>);
+
+struct Last {
+    /// What showed right before it.
+    before: Option<Frame>,
+    /// When it went out, or was over.
+    at: Instant,
+    cover: bool,
+    /// It only turned the wheel. An app can end by that as well.
+    rows: bool,
+    /// The last screen that an answer left with. One that differs from it as a whole may be half way in.
+    stood: Option<Frame>,
+}
+
+fn upright(f: &Frame) -> bool {
+    f.planes().height > f.planes().width
+}
+
+impl Unit {
+    /// An input goes out.
+    pub(crate) fn brings(&self, what: Brings) {
+        if what == Brings::Nothing {
+            return;
+        }
+        let before = self.eyes.latest().filter(|_| self.eyes.state() == VideoState::Live);
+        let mut b = lock(&self.brought);
+        let stood = b.0.take().and_then(|l| l.stood);
+        b.0 = Some(Last { before, at: Instant::now(), cover: what == Brings::Cover, rows: what == Brings::Rows, stood });
+    }
+
+    /// It is over: what it brings up can come from now on. `cover`: it was one that can bring up something over the app.
+    pub(crate) fn has_brought(&self, cover: bool) {
+        if let Some(l) = &mut lock(&self.brought).0 {
+            l.at = Instant::now();
+            l.cover |= cover;
+        }
+    }
+
+    /// The phone is somebody else's from here on, so nothing that comes up is ours.
+    pub(crate) fn brings_no_more(&self) {
+        lock(&self.brought).0 = None;
+    }
+
+    fn is_marked(&self) -> bool {
+        self.private.load(Relaxed) || self.switcher.load(SeqCst) || self.spotlight.load(SeqCst)
+    }
+
+    /// Asked for every picture that is used: whether an input of ours has led to the app switcher or to Spotlight without having been
+    /// known for that. Then it counts as open from now on. True: the switcher does.
+    pub(crate) fn unasked_cover(&self, f: &Frame) -> Result<bool> {
+        if self.is_marked() || !upright(f) {
+            return Ok(false);
+        }
+        let (before, cover, rows) = {
+            let b = lock(&self.brought);
+            let Some(l) = b.0.as_ref().filter(|l| f.at().saturating_duration_since(l.at) < OURS) else { return Ok(false) };
+            let Some(before) = l.before.clone() else { return Ok(false) };
+            (before, l.cover, l.rows)
+        };
+        // A page of an app can look like Spotlight, too, and then it did before. What was chosen there last stands in no app
+        if self.like_spotlight(f) {
+            if !self.like_spotlight(&before) || self.home_shows(f)? == Some(true) {
+                self.spotlight_opens();
+            }
+            return Ok(false);
+        }
+        let size = |f: &Frame| (f.planes().width, f.planes().height);
+        if rows || f.id() == before.id() || size(&before) == size(f) && share(&before, f) < WHOLE {
+            return Ok(false);
+        }
+        let (t, b) = (Thumb::of(&**f), Thumb::of(&*before));
+        // a page with cards of its own keeps them
+        let cards = vision::switcher(t, None) && !vision::switcher(b, None) || cover && upright(&before) && vision::switcher(t, Some(b));
+        if cards && self.home_shows(f)? != Some(true) {
+            self.switcher.store(true, SeqCst);
+            return Ok(true);
+        }
+        Ok(false)
+    }
+
+    /// The last look before an answer leaves, which was made from the picture `shown`. What comes in after an input has no shape yet
+    /// half way. So within the time that an input can take, another screen is judged by a later picture: once it stands, or once
+    /// whatever was half way in `shown` has to be there. Nothing of the later one goes out. A screen that stands already costs
+    /// nothing. Says whether it still moves as a whole.
+    pub(crate) fn last_look(&self, shown: Option<&Frame>, cancelled: &dyn Fn() -> bool) -> Result<bool> {
+        if self.is_marked() {
+            return Ok(false);
+        }
+        let stood = {
+            let b = lock(&self.brought);
+            b.0.as_ref().filter(|l| l.at.elapsed() < OURS).map(|l| l.stood.clone())
+        };
+        let mut moves = false;
+        if let (Some(g), Some(stood)) = (shown, stood)
+            && stood.is_none_or(|s| share(&s, g) >= 0.02)
+        {
+            moves = self.past_a_fade(g, cancelled);
+        }
+        if let Some(f) = self.eyes.latest().filter(|_| self.eyes.state() == VideoState::Live) {
+            self.unasked_cover(&f)?;
+        }
+        self.no_switcher()?;
+        if self.spotlight.load(SeqCst) {
+            return Err(Error::new(Code::ProtectedScreen, HIDDEN));
+        }
+        if let (Some(g), Some(l)) = (shown, &mut lock(&self.brought).0) {
+            l.stood = Some(g.clone());
+        }
+        Ok(moves)
+    }
+
+    /// Waits until the screen rests, or for a picture that is so much later than `g` that nothing is half way in both. False: it
+    /// rests, or only a part of it moves.
+    fn past_a_fade(&self, g: &Frame, cancelled: &dyn Fn() -> bool) -> bool {
+        while let Some(f) = self.eyes.latest().filter(|_| !cancelled()) {
+            if f.at().saturating_duration_since(g.at()) >= FADE {
+                return share(g, &f) >= WHOLE;
+            }
+            // pictures are up to 0.16 s old when they get here, so a young one alone says nothing
+            if f.at().elapsed() >= 2 * QUIET || self.eyes.newer(f.id(), QUIET).is_none() {
+                return false;
+            }
+        }
+        false
+    }
+}
