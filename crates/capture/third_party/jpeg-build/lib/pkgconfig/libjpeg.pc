@@ -1,0 +1,10 @@
+prefix=C:/Users/build/Downloads/qx8dotae/crates/capture/third_party/jpeg-build
+exec_prefix=C:/Users/build/Downloads/qx8dotae/crates/capture/third_party/jpeg-build
+libdir=C:/Users/build/Downloads/qx8dotae/crates/capture/third_party/jpeg-build/lib
+includedir=C:/Users/build/Downloads/qx8dotae/crates/capture/third_party/jpeg-build/include
+
+Name: libjpeg
+Description: A SIMD-accelerated JPEG codec that provides the libjpeg API
+Version: 3.2.1
+Libs: -L${libdir} -ljpeg
+Cflags: -I${includedir}
