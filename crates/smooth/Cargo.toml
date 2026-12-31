@@ -1,0 +1,8 @@
+[package]
+name = "smooth"
+version.workspace = true
+license.workspace = true
+edition.workspace = true
+description = "Even scrolling and exact key transitions over a link that stalls"
+
+[dependencies]
