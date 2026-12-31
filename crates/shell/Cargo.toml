@@ -1,0 +1,26 @@
+[package]
+name = "shell"
+version.workspace = true
+license.workspace = true
+edition = "2024"
+description = "The iPhone from a terminal: a prompt that completes while you type, and the same without a prompt"
+
+[dependencies]
+mcp = { path = "../mcp" }
+pipe = { path = "../pipe" }
+proto = { path = "../proto" }
+winbase = { path = "../winbase" }
+serde = "1"
+serde_json = "1"
+unicode-segmentation = "1"
+unicode-width = { version = "0.2", default-features = false }
+
+[dependencies.windows]
+version = "0.62"
+features = ["Win32_Foundation", "Win32_System_Console", "Win32_System_SystemInformation", "Win32_System_Threading"]
+
+[dev-dependencies]
+observer = { path = "../observer" }
+phone = { path = "../phone" }
+testkit = { path = "../testkit" }
+vision = { path = "../vision" }
