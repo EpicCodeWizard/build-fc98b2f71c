@@ -1,0 +1,17 @@
+[package]
+name = "input"
+version.workspace = true
+license.workspace = true
+edition.workspace = true
+description = "Pointer, keyboard and gestures as HID reports to one phone"
+
+[dependencies]
+bt = { path = "../bt" }
+phone = { path = "../phone" }
+proto = { path = "../proto" }
+smooth = { path = "../smooth" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["sync"] }
+tracing = "0.1"
+winbase = { path = "../winbase" }
